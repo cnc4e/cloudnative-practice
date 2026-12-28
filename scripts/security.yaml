@@ -1282,7 +1282,56 @@ issues:
       # プラクティス
       - FalcoをEKSクラスタに導入する
         - Helmチャートを使用してFalcoをインストール [Falcoをデプロイする | KubernetesでFalcoを試す](https://falco.org/docs/getting-started/falco-kubernetes-quickstart/#deploy-falco)
-      - 動作確認のためbackendまたはfrontendでルールをトリガーする。Falcoのログに疑わしい挙動が出力されることを確認する [ルールをトリガーする | KubernetesでFalcoを試す](https://falco.org/docs/getting-started/falco-kubernetes-quickstart/#trigger-a-rule)
+        - EKS AutoMode（Bottlerocket）はカーネルモジュールをロードできないため、Helmインストール時に`--set driver.kind=modern_ebpf`を指定する
+      - 動作確認のためbackendまたはfrontendでルールをトリガーする
+
+        手順は、「ReadOnlyRootFilesystemによるセキュリティ強化」および「非rootユーザーでのPod実行によるセキュリティ強化」のIssueを実施済みかどうかで異なる。以下のケースA・ケースBのうち、自分の状況に該当する方を実施する。
+
+        ### ケースA: 上記2つのIssueをまだ実施していない場合（backend/frontendがrootユーザーで稼働している）
+
+        公式ドキュメント[ルールをトリガーする | KubernetesでFalcoを試す](https://falco.org/docs/getting-started/falco-kubernetes-quickstart/#trigger-a-rule)の手順通り「Read sensitive file untrusted」ルールを発火させる。
+
+        1. backendまたはfrontendのPod名を取得する
+           ```bash
+           kubectl get pods -n default -l app=backend -o jsonpath='{.items[0].metadata.name}'
+           ```
+           （frontendの場合は`-l app=frontend`に変更する）
+        2. 取得したPod名に対して以下のコマンドを実行する
+           ```bash
+           kubectl exec -n default <取得したPod名> -- cat /etc/shadow
+           ```
+        3. Falcoのログを確認する
+           ```bash
+           kubectl logs -n falco -l app.kubernetes.io/name=falco -c falco --since=1m | grep Sensitive
+           ```
+        4. 以下のように`Sensitive file opened for reading by non-trusted program`という検知ログが出力され、`k8s_pod_name`が手順1で指定したPod名と一致することを確認する
+           ```
+           Warning Sensitive file opened for reading by non-trusted program | file=/etc/shadow ... process=cat ... command=cat /etc/shadow ... k8s_pod_name=<取得したPod名> k8s_ns_name=default
+           ```
+
+        ### ケースB: 上記2つのIssueを実施済みの場合（backend/frontendが非rootユーザー・ReadOnlyRootFilesystemで稼働している）
+
+        この場合、ケースAの`cat /etc/shadow`は`Permission denied`で失敗し、Falcoのログには何も出力されない。これは「Read sensitive file untrusted」ルールの`open_read`マクロがopenの成功（`fd.num>=0`）を条件としているため、失敗したopenでは発火しないからである。
+
+        そのため、ファイルアクセスの成否に依存しない「Netcat Remote Code Execution in Container」ルールを発火させて動作確認する。
+
+        1. backendまたはfrontendのPod名を取得する
+           ```bash
+           kubectl get pods -n default -l app=backend -o jsonpath='{.items[0].metadata.name}'
+           ```
+           （frontendの場合は`-l app=frontend`に変更する）
+        2. 取得したPod名に対して以下のコマンドを実行する。接続先はlocalhostの未使用ポートとし、実際の不正通信は発生させない
+           ```bash
+           kubectl exec -n default <取得したPod名> -- timeout 2 nc -e /bin/sh 127.0.0.1 1
+           ```
+        3. Falcoのログを確認する
+           ```bash
+           kubectl logs -n falco -l app.kubernetes.io/name=falco -c falco --since=1m | grep Netcat
+           ```
+        4. 以下のように`Netcat runs inside container that allows remote code execution`という検知ログが出力され、`k8s_pod_name`が手順1で指定したPod名と一致することを確認する
+           ```
+           Warning Netcat runs inside container that allows remote code execution | evt_type=execve ... process=nc ... command=nc -e /bin/sh 127.0.0.1 1 ... k8s_pod_name=<取得したPod名> k8s_ns_name=default
+           ```
 
       # 発展的なプラクティス
       このプラクティスは余裕がなければやらなくてもいいです。
