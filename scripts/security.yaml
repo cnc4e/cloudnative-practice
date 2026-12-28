@@ -1285,11 +1285,35 @@ issues:
         - EKS AutoMode（Bottlerocket）はカーネルモジュールをロードできないため、Helmインストール時に`--set driver.kind=modern_ebpf`を指定する
       - 動作確認のためbackendまたはfrontendでルールをトリガーする
 
-        以下の手順は、#106（ReadOnlyRootFilesystemによるセキュリティ強化）および#107（非rootユーザーでのPod実行によるセキュリティ強化）を実施済みで、backend/frontendが非rootユーザー・ReadOnlyRootFilesystemで稼働していることを前提とする。
+        手順は、#106（ReadOnlyRootFilesystemによるセキュリティ強化）および#107（非rootユーザーでのPod実行によるセキュリティ強化）を実施済みかどうかで異なる。以下のケースA・ケースBのうち、自分の状況に該当する方を実施する。
 
-        この前提の場合、公式ドキュメント[ルールをトリガーする | KubernetesでFalcoを試す](https://falco.org/docs/getting-started/falco-kubernetes-quickstart/#trigger-a-rule)に記載の例（`cat /etc/shadow`の実行）は`Permission denied`で失敗し、Falcoのログには何も出力されない。これは「Read sensitive file untrusted」ルールの`open_read`マクロがopenの成功（`fd.num>=0`）を条件としているため、失敗したopenでは発火しないからである。
+        ### ケースA: #106・#107をまだ実施していない場合（backend/frontendがrootユーザーで稼働している）
 
-        そのため、以下の手順でファイルアクセスの成否に依存しない「Netcat Remote Code Execution in Container」ルールを発火させて動作確認する。
+        公式ドキュメント[ルールをトリガーする | KubernetesでFalcoを試す](https://falco.org/docs/getting-started/falco-kubernetes-quickstart/#trigger-a-rule)の手順通り「Read sensitive file untrusted」ルールを発火させる。
+
+        1. backendまたはfrontendのPod名を取得する
+           ```bash
+           kubectl get pods -n default -l app=backend -o jsonpath='{.items[0].metadata.name}'
+           ```
+           （frontendの場合は`-l app=frontend`に変更する）
+        2. 取得したPod名に対して以下のコマンドを実行する
+           ```bash
+           kubectl exec -n default <取得したPod名> -- cat /etc/shadow
+           ```
+        3. Falcoのログを確認する
+           ```bash
+           kubectl logs -n falco -l app.kubernetes.io/name=falco -c falco --since=1m | grep Sensitive
+           ```
+        4. 以下のように`Sensitive file opened for reading by non-trusted program`という検知ログが出力され、`k8s_pod_name`が手順1で指定したPod名と一致することを確認する
+           ```
+           Warning Sensitive file opened for reading by non-trusted program | file=/etc/shadow ... process=cat ... command=cat /etc/shadow ... k8s_pod_name=<取得したPod名> k8s_ns_name=default
+           ```
+
+        ### ケースB: #106・#107を実施済みの場合（backend/frontendが非rootユーザー・ReadOnlyRootFilesystemで稼働している）
+
+        この場合、ケースAの`cat /etc/shadow`は`Permission denied`で失敗し、Falcoのログには何も出力されない。これは「Read sensitive file untrusted」ルールの`open_read`マクロがopenの成功（`fd.num>=0`）を条件としているため、失敗したopenでは発火しないからである。
+
+        そのため、ファイルアクセスの成否に依存しない「Netcat Remote Code Execution in Container」ルールを発火させて動作確認する。
 
         1. backendまたはfrontendのPod名を取得する
            ```bash
