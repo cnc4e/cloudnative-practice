@@ -1340,9 +1340,19 @@ issues:
 
       [Malware Protection for EC2 の検出結果のタイプ](https://docs.aws.amazon.com/ja_jp/guardduty/latest/ug/findings-malware-protection.html)
 
+      ## 注意：組織やチームで共有しているAWSアカウントを使う場合
+
+      個人用ではなく組織やチームで共有しているAWSアカウントでこのプラクティスを行う場合、GuardDutyの設定がCloudFormation StackSet等によって組織側で既に一元管理されていることがある。
+      その状態に気づかずGuardDutyの機能（EKS Protection、Runtime Monitoringなど）を有効化・無効化してしまうと、組織が意図した設定からドリフト（差分）が発生し、セキュリティ監視基盤や他のメンバーに影響を与えてしまう。
+
+      変更前に、必ず以下を確認すること。
+      - `aws guardduty get-detector --detector-id <ID>` で現在の設定・タグ（`Tags`）を確認し、既に組織やチームが管理しているリソースでないか確認する
+      - 自分が今から有効化しようとしている機能が、既に意図を持って無効化されている設定でないか確認する
+      - 少しでも判断に迷う場合は、変更する前にAWSアカウントの管理者やチームに確認する
+
       # プラクティス
       - GuardDutyを有効化し、EKSを保護する
-        - Terraformのguarddutyモジュールを作成する
+        - （上記の「組織やチームで共有しているAWSアカウントを使う場合」の注意を踏まえた上で）Terraformのguarddutyモジュールを作成する
         - アカウントでGuardDutyを有効化する（すでにアカウントで有効になっている場合はコード実装不要）
         - EKS Protectionを有効化（すでにアカウントで有効になっている場合はコード実装不要）
         - Runtime Monitoringを有効化（すでにアカウントで有効になっている場合はコード実装不要）
