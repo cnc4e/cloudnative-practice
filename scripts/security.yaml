@@ -1340,6 +1340,10 @@ issues:
 
       [Malware Protection for EC2 の検出結果のタイプ](https://docs.aws.amazon.com/ja_jp/guardduty/latest/ug/findings-malware-protection.html)
 
+      ## 注意：組織やチームで共有しているAWSアカウントを使う場合
+
+      組織やチームで共有しているAWSアカウントを使っている場合、GuardDutyの設定が組織側で既に一元管理されていることがある。気づかずに設定を変えてしまわないよう注意すること。
+
       # プラクティス
       - GuardDutyを有効化し、EKSを保護する
         - Terraformのguarddutyモジュールを作成する
